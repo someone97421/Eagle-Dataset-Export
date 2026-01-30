@@ -51,8 +51,8 @@
             <label>缩放模式:</label>
             <select id="resizeMode">
                 <option value="crop">裁剪去黑边 (Crop/Cover)</option>
-                <option value="pad_adaptive">保留比例+对齐倍数 (Pad Adaptive)</option>
                 <option value="pad_square">填充至正方形 (Pad Square)</option>
+                <option value="pad_adaptive">保留比例+对齐倍数 (Pad Adaptive)</option>
             </select>
         </div>
 
@@ -76,6 +76,13 @@
                 <option value="sequence">自动序列 (0001, 0002...)</option>
                 <option value="original">保持原文件名</option>
                 <option value="id">使用 Eagle ID</option>
+            </select>
+        </div>
+        <div class="row">
+            <label>文本编码:</label>
+            <select id="textEncoding">
+                <option value="utf8">UTF-8 (通用/推荐)</option>
+                <option value="utf16le">UTF-16 LE (Windows兼容)</option>
             </select>
         </div>
         <div class="row">
@@ -129,7 +136,9 @@
                 bgColor: document.getElementById('bgColor').value,
                 multiple: parseInt(document.getElementById('sizeMultiple').value) || 1,
                 naming: document.getElementById('namingMode').value,
-                content: document.getElementById('textContent').value
+                content: document.getElementById('textContent').value,
+                // 获取编码设置
+                encoding: document.getElementById('textEncoding').value
             };
 
             const btn = document.getElementById('startBtn');
@@ -181,8 +190,11 @@
                 case 'tags': textData = (item.tags || []).join(", "); break;
                 case 'name': textData = item.name; break;
             }
+            
             const txtPath = path.join(outDir, baseName + ".txt");
-            fs.writeFileSync(txtPath, textData, 'utf8');
+            
+            // 使用选定的编码写入文件
+            fs.writeFileSync(txtPath, textData, config.encoding);
 
             // 3. 图像逻辑
             const sourcePath = item.fileURL; 
@@ -200,9 +212,6 @@
 
         /**
          * 核心图像处理：支持三种模式
-         * 1. pad_square: 强制正方形补边
-         * 2. pad_adaptive: 保持比例，仅补边以符合倍数
-         * 3. crop: 保持比例，裁剪多余部分以符合倍数
          */
         function processImage(src, config) {
             return new Promise((resolve, reject) => {
@@ -218,7 +227,6 @@
                         scale = Math.min(config.maxSide / w, config.maxSide / h);
                     }
                     
-                    // 缩放后的初步尺寸
                     let tempW = w * scale;
                     let tempH = h * scale;
 
@@ -226,23 +234,23 @@
                     let canvasW, canvasH;
 
                     if (config.mode === 'pad_square') {
-                        // 模式1：强制正方形 (如果设置了maxSide，就是固定尺寸；没设置则以长边为准)
+                        // 模式1：强制正方形
                         const side = config.maxSide > 0 ? config.maxSide : Math.max(tempW, tempH);
                         canvasW = side;
                         canvasH = side;
                     } else {
-                        // 模式2 & 3：基于初步尺寸，对齐到倍数
+                        // 模式2 & 3：基于初步尺寸
                         canvasW = tempW;
                         canvasH = tempH;
                     }
 
-                    // 对齐倍数 (Round to multiple)
+                    // 对齐倍数
                     if (config.multiple > 1) {
                         canvasW = Math.round(canvasW / config.multiple) * config.multiple;
                         canvasH = Math.round(canvasH / config.multiple) * config.multiple;
                     }
                     
-                    // 兜底防止为0
+                    // 兜底
                     canvasW = Math.max(canvasW, config.multiple);
                     canvasH = Math.max(canvasH, config.multiple);
 
@@ -253,7 +261,6 @@
 
                     if (config.mode === 'crop') {
                         // 模式：Crop (Cover)
-                        // 为了填满画布，需要取更大的缩放比例
                         let finalScale;
                         if (ratioImg > ratioCanvas) {
                             finalScale = canvasH / h; // 图像更宽，按高适配
@@ -263,8 +270,7 @@
                         drawW = w * finalScale;
                         drawH = h * finalScale;
                     } else {
-                        // 模式：Pad (Contain) - 包含 pad_square 和 pad_adaptive
-                        // 确保图像完全在画布内
+                        // 模式：Pad (Contain)
                         let finalScale = Math.min(canvasW / w, canvasH / h);
                         drawW = w * finalScale;
                         drawH = h * finalScale;
@@ -280,7 +286,6 @@
                     canvas.width = canvasW;
                     canvas.height = canvasH;
 
-                    // 填充背景 (Pad模式下露出的部分)
                     ctx.fillStyle = config.bgColor;
                     ctx.fillRect(0, 0, canvasW, canvasH);
 
