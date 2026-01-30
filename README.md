@@ -12,7 +12,11 @@
 
 这是一个为 [Eagle 素材管理软件](https://cn.eagle.cool/) 开发的插件，旨在帮助用户快速构建 **机器学习/深度学习训练数据集**（如 Stable Diffusion LoRA, YOLO, 图像分类等）。
 
-它可以将 Eagle 中选中的图像与对应的元数据（注释/标签）批量导出为一一对应的文件对。插件内置了针对深度学习优化的图像缩放、补边（Padding）和裁剪（Crop）逻辑，无需使用 Python 脚本二次处理。
+它可以将 Eagle 中选中的图像与对应的元数据（注释/标签）批量导出为一一对应的文件对。插件内置了针对深度学习优化的图像缩放、补边（Padding）和裁剪（Crop）逻辑，无需使用 Python 脚本二次处理。  
+
+![PixPin_2026-01-30_12-29-21](https://github.com/user-attachments/assets/9c0e80f0-f330-455c-8ecc-cac7c30b0620)  
+
+![PixPin_2026-01-30_12-28-59](https://github.com/user-attachments/assets/6f63cb16-fad9-4cd2-9bad-7203dcb0f66f)  
 
 ### ✨ 核心功能
 
