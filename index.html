@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #2C2C32; color: #E0E0E0; padding: 20px; font-size: 13px; }
+        h3 { margin-top: 0; border-bottom: 1px solid #444; padding-bottom: 10px; }
+        .section { background: #36363E; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+        .row { display: flex; align-items: center; margin-bottom: 10px; }
+        .row label { width: 120px; flex-shrink: 0; }
+        input[type="text"], input[type="number"], select { background: #25252B; border: 1px solid #444; color: #fff; padding: 5px; border-radius: 4px; flex-grow: 1; }
+        input[type="checkbox"] { margin-right: 5px; }
+        input[type="color"] { border: none; height: 30px; width: 50px; padding: 0; }
+        button { background: #007AFF; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; }
+        button:hover { background: #0062CC; }
+        button:disabled { background: #555; cursor: not-allowed; }
+        #log { margin-top: 10px; height: 100px; overflow-y: auto; background: #1E1E24; padding: 10px; font-family: monospace; border-radius: 4px; color: #888; }
+        .progress-bar { height: 4px; background: #444; margin-top: 10px; border-radius: 2px; overflow: hidden; }
+        .progress-fill { height: 100%; background: #007AFF; width: 0%; transition: width 0.2s; }
+        .tip { font-size: 11px; color: #888; margin-left: 120px; margin-top: -5px; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+    <h3>导出训练数据集 (Image + Text)</h3>
+
+    <div class="section">
+        <div class="row">
+            <label>导出目录:</label>
+            <input type="text" id="outputDir" readonly placeholder="点击选择目录...">
+            <button style="width: 60px; margin-left: 5px;" onclick="selectDir()">...</button>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="row">
+            <label>图像格式:</label>
+            <select id="imgFormat">
+                <option value="image/jpeg">JPG</option>
+                <option value="image/png">PNG</option>
+                <option value="image/webp">WebP</option>
+            </select>
+        </div>
+        
+        <div class="row">
+            <label>长边限制 (px):</label>
+            <input type="number" id="maxSide" value="1536" placeholder="0 表示不缩放">
+        </div>
+        
+        <div class="row">
+            <label>缩放模式:</label>
+            <select id="resizeMode">
+                <option value="crop">裁剪去黑边 (Crop/Cover)</option>
+                <option value="pad_adaptive">保留比例+对齐倍数 (Pad Adaptive)</option>
+                <option value="pad_square">填充至正方形 (Pad Square)</option>
+            </select>
+        </div>
+
+        <div class="row">
+            <label>分辨率倍数:</label>
+            <input type="number" id="sizeMultiple" value="32">
+        </div>
+        <div class="tip">输出宽/高将被强制设为该数值的倍数 (ML常用 32/64)</div>
+
+        <div class="row">
+            <label>背景填充色:</label>
+            <input type="color" id="bgColor" value="#000000">
+            <span style="margin-left: 10px; color:#888;">(仅 Pad 模式有效)</span>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="row">
+            <label>命名规则:</label>
+            <select id="namingMode">
+                <option value="sequence">自动序列 (0001, 0002...)</option>
+                <option value="original">保持原文件名</option>
+                <option value="id">使用 Eagle ID</option>
+            </select>
+        </div>
+        <div class="row">
+            <label>文本内容:</label>
+            <select id="textContent">
+                <option value="annotation">注释 (Annotation)</option>
+                <option value="description">描述 (Description)</option>
+                <option value="tags">标签 (Tags)</option>
+                <option value="name">标题 (Name)</option>
+            </select>
+        </div>
+    </div>
+
+    <button id="startBtn" onclick="startExport()">开始导出</button>
+    
+    <div class="progress-bar">
+        <div class="progress-fill" id="progress"></div>
+    </div>
+    <div id="log">等待开始...</div>
+
+    <script>
+        const fs = require('fs');
+        const path = require('path');
+
+        function init() {
+            log("插件已就绪。请在 Eagle 中选中图片，然后点击导出。");
+        }
+        
+        async function selectDir() {
+            const result = await eagle.dialog.showOpenDialog({
+                properties: ['openDirectory']
+            });
+            if (result.filePaths && result.filePaths.length > 0) {
+                document.getElementById('outputDir').value = result.filePaths[0];
+            }
+        }
+
+        async function startExport() {
+            const outDir = document.getElementById('outputDir').value;
+            if (!outDir) return alert("请先选择导出目录！");
+
+            const selectedItems = await eagle.item.getSelected();
+            if (!selectedItems || selectedItems.length === 0) {
+                return alert("未检测到选中图片！请先在 Eagle 列表中选中图片。");
+            }
+
+            const config = {
+                format: document.getElementById('imgFormat').value,
+                maxSide: parseInt(document.getElementById('maxSide').value) || 0,
+                mode: document.getElementById('resizeMode').value,
+                bgColor: document.getElementById('bgColor').value,
+                multiple: parseInt(document.getElementById('sizeMultiple').value) || 1,
+                naming: document.getElementById('namingMode').value,
+                content: document.getElementById('textContent').value
+            };
+
+            const btn = document.getElementById('startBtn');
+            btn.disabled = true;
+            btn.innerText = "处理中...";
+            document.getElementById('log').innerHTML = ""; 
+            log(`开始处理，共选中 ${selectedItems.length} 个项目...`);
+
+            let count = 0;
+            const total = selectedItems.length;
+
+            for (let i = 0; i < total; i++) {
+                try {
+                    const item = selectedItems[i];
+                    await processItem(item, i, outDir, config);
+                    count++;
+                    updateProgress((count / total) * 100);
+                    if (count % 5 === 0 || count === total) {
+                         log(`[${count}/${total}] 已处理: ${item.name}`);
+                    }
+                } catch (err) {
+                    console.error(err);
+                    log(`[Error] ${selectedItems[i].name}: ${err.message}`);
+                }
+            }
+
+            btn.disabled = false;
+            btn.innerText = "导出完成";
+            log("全部任务完成！");
+            eagle.app.shell.openPath(outDir);
+        }
+
+        async function processItem(item, index, outDir, config) {
+            // 1. 命名逻辑
+            let baseName = "";
+            if (config.naming === 'sequence') {
+                baseName = String(index + 1).padStart(6, '0');
+            } else if (config.naming === 'id') {
+                baseName = item.id;
+            } else {
+                baseName = item.name.replace(/[\\/:*?"<>|]/g, "_");
+            }
+
+            // 2. 文本逻辑
+            let textData = "";
+            switch(config.content) {
+                case 'annotation': textData = item.annotation || ""; break;
+                case 'description': textData = item.description || ""; break;
+                case 'tags': textData = (item.tags || []).join(", "); break;
+                case 'name': textData = item.name; break;
+            }
+            const txtPath = path.join(outDir, baseName + ".txt");
+            fs.writeFileSync(txtPath, textData, 'utf8');
+
+            // 3. 图像逻辑
+            const sourcePath = item.fileURL; 
+            if (!sourcePath) throw new Error("无法获取路径");
+
+            const imgBuffer = await processImage(sourcePath, config);
+            
+            let ext = ".jpg";
+            if (config.format === "image/png") ext = ".png";
+            else if (config.format === "image/webp") ext = ".webp";
+
+            const imgPath = path.join(outDir, baseName + ext);
+            fs.writeFileSync(imgPath, imgBuffer);
+        }
+
+        /**
+         * 核心图像处理：支持三种模式
+         * 1. pad_square: 强制正方形补边
+         * 2. pad_adaptive: 保持比例，仅补边以符合倍数
+         * 3. crop: 保持比例，裁剪多余部分以符合倍数
+         */
+        function processImage(src, config) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.crossOrigin = "Anonymous"; 
+                img.onload = () => {
+                    const w = img.width;
+                    const h = img.height;
+
+                    // --- 第一步：确定基础缩放比例 ---
+                    let scale = 1;
+                    if (config.maxSide > 0 && (w > config.maxSide || h > config.maxSide)) {
+                        scale = Math.min(config.maxSide / w, config.maxSide / h);
+                    }
+                    
+                    // 缩放后的初步尺寸
+                    let tempW = w * scale;
+                    let tempH = h * scale;
+
+                    // --- 第二步：计算 Canvas 最终画布尺寸 ---
+                    let canvasW, canvasH;
+
+                    if (config.mode === 'pad_square') {
+                        // 模式1：强制正方形 (如果设置了maxSide，就是固定尺寸；没设置则以长边为准)
+                        const side = config.maxSide > 0 ? config.maxSide : Math.max(tempW, tempH);
+                        canvasW = side;
+                        canvasH = side;
+                    } else {
+                        // 模式2 & 3：基于初步尺寸，对齐到倍数
+                        canvasW = tempW;
+                        canvasH = tempH;
+                    }
+
+                    // 对齐倍数 (Round to multiple)
+                    if (config.multiple > 1) {
+                        canvasW = Math.round(canvasW / config.multiple) * config.multiple;
+                        canvasH = Math.round(canvasH / config.multiple) * config.multiple;
+                    }
+                    
+                    // 兜底防止为0
+                    canvasW = Math.max(canvasW, config.multiple);
+                    canvasH = Math.max(canvasH, config.multiple);
+
+                    // --- 第三步：计算绘制区域 (Draw Area) ---
+                    let drawW, drawH, offsetX, offsetY;
+                    const ratioCanvas = canvasW / canvasH;
+                    const ratioImg = w / h;
+
+                    if (config.mode === 'crop') {
+                        // 模式：Crop (Cover)
+                        // 为了填满画布，需要取更大的缩放比例
+                        let finalScale;
+                        if (ratioImg > ratioCanvas) {
+                            finalScale = canvasH / h; // 图像更宽，按高适配
+                        } else {
+                            finalScale = canvasW / w; // 图像更高，按宽适配
+                        }
+                        drawW = w * finalScale;
+                        drawH = h * finalScale;
+                    } else {
+                        // 模式：Pad (Contain) - 包含 pad_square 和 pad_adaptive
+                        // 确保图像完全在画布内
+                        let finalScale = Math.min(canvasW / w, canvasH / h);
+                        drawW = w * finalScale;
+                        drawH = h * finalScale;
+                    }
+
+                    // 居中
+                    offsetX = (canvasW - drawW) / 2;
+                    offsetY = (canvasH - drawH) / 2;
+
+                    // --- 第四步：绘制 ---
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = canvasW;
+                    canvas.height = canvasH;
+
+                    // 填充背景 (Pad模式下露出的部分)
+                    ctx.fillStyle = config.bgColor;
+                    ctx.fillRect(0, 0, canvasW, canvasH);
+
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+
+                    ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+
+                    const dataUrl = canvas.toDataURL(config.format, 0.9);
+                    const base64Data = dataUrl.replace(/^data:image\/\w+;base64,/, "");
+                    const buffer = Buffer.from(base64Data, 'base64');
+                    resolve(buffer);
+                };
+                
+                img.onerror = (e) => reject(new Error("Image load failed"));
+                img.src = src;
+            });
+        }
+
+        function updateProgress(percent) {
+            document.querySelector('.progress-fill').style.width = percent + "%";
+        }
+
+        function log(msg) {
+            const logDiv = document.getElementById('log');
+            const p = document.createElement('div');
+            p.innerText = msg;
+            logDiv.appendChild(p);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        init();
+    </script>
+</body>
+</html>

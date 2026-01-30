@@ -1,0 +1,18 @@
+{
+    "id": "eagle.export.ml.dataset",
+    "version": "1.0.0",
+    "name": "Eagle-数据集导出",
+    "title": "导出训练集 (图像+标注)",
+    "description": "批量导出图像和对应文本，支持缩放、补边、分辨率对齐。",
+    "logo": "logo.png",
+    "keywords": ["export", "machine learning", "dataset"],
+    "permissions": ["fs", "path", "dialog", "shell", "clipboard"],
+    "main": {
+        "url": "index.html",
+        "width": 600,
+        "height": 750,
+        "minWidth": 400,
+        "minHeight": 500
+    },
+    "devTools": false
+}
